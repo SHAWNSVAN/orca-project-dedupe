@@ -47,6 +47,7 @@ export interface RemoteRepoEntry {
   name: string
   path: string
   kind?: string
+  hidden?: boolean
 }
 
 export interface RemoteWorktreeEntry {
@@ -205,11 +206,13 @@ export function parseRemoteRepos(raw: unknown): { entries: RemoteRepoEntry[]; tr
     const id = str(o.id)
     if (!id) continue
     const kind = str(o.kind)
+    const hidden = bool(o.hidden) ?? (o.hiddenAt !== undefined && o.hiddenAt !== null ? true : undefined)
     entries.push({
       id,
       name: str(o.displayName, str(o.name, id)),
       path: str(o.path),
-      ...(kind ? { kind } : {})
+      ...(kind ? { kind } : {}),
+      ...(hidden !== undefined ? { hidden } : {})
     })
   }
   return { entries, truncated: truncatedOf(raw) }
@@ -338,7 +341,14 @@ export function analyzeDiagnostics(input: {
   const remoteReposByPath = groupDuplicates(
     remoteRepoRows,
     (repo) => (repo.path ? `path:${normalizePath(repo.path)}` : null),
-    (repo) => ({ hostId: repo.hostId, hostName: repo.hostName, id: repo.id, name: repo.name, path: repo.path })
+    (repo) => ({
+      hostId: repo.hostId,
+      hostName: repo.hostName,
+      id: repo.id,
+      name: repo.name,
+      path: repo.path,
+      ...(repo.hidden !== undefined ? { hidden: repo.hidden } : {})
+    })
   )
   const remoteWorktreesByPath = groupDuplicates(
     remoteWorktreeRows,

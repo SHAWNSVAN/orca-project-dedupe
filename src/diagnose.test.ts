@@ -137,3 +137,14 @@ test('remote probes find duplicate WSL repo/worktree paths across direct and rel
   assert.equal(snapshot.summary.crossHostRemoteRepoGroups, 1)
   assert.equal(snapshot.summary.crossHostRemoteWorktreeGroups, 1)
 })
+
+test('remote repos parse hidden state', () => {
+  const parsed = parseRemoteRepos({
+    repos: [
+      { id: 'r1', path: '/home/u/a', displayName: 'a', hiddenAt: 123 },
+      { id: 'r2', path: '/home/u/b', displayName: 'b' }
+    ]
+  })
+  assert.equal(parsed.entries[0].hidden, true)
+  assert.equal(parsed.entries[1].hidden, undefined)
+})

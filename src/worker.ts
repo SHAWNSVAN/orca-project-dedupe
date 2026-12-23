@@ -117,8 +117,31 @@ async function takeSnapshot(orca: OrcaWorkerApi): Promise<DiagnoseSnapshot> {
   return JSON.parse(JSON.stringify(snapshot)) as DiagnoseSnapshot
 }
 
+function repoHiddenArgs(params: unknown): { environment: string; repoId: string; hidden: boolean } {
+  const value = params && typeof params === 'object' ? (params as Record<string, unknown>) : {}
+  const environment = typeof value.environment === 'string' ? value.environment : ''
+  const repoId = typeof value.repoId === 'string' ? value.repoId : ''
+  if (!environment || !/^[A-Za-z0-9_%:.\-]+$/.test(environment)) throw new Error('Invalid environment selector')
+  if (!repoId || !/^[A-Za-z0-9_\-]+$/.test(repoId)) throw new Error('Invalid repo id')
+  return { environment, repoId, hidden: value.hidden !== false }
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('diagnose.snapshot', () => takeSnapshot(orca))
+  orca.panels.handle('diagnose.setRepoHidden', async (params) => {
+    const { environment, repoId, hidden } = repoHiddenArgs(params)
+    const result = await runCli([
+      'repo',
+      hidden ? 'hide' : 'unhide',
+      '--repo',
+      `id:${repoId}`,
+      '--environment',
+      environment,
+      '--json'
+    ])
+    orca.log(`repo ${hidden ? 'hide' : 'unhide'} ${repoId} on ${environment}`)
+    return { ok: true, environment, repoId, hidden, result: result as Record<string, unknown> }
+  })
   orca.commands.register('project-dedupe.refresh', async () => {
     const snapshot = await takeSnapshot(orca)
     orca.panels.post('diagnose.updated', snapshot as never)

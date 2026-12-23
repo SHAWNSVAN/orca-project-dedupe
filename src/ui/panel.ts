@@ -9,6 +9,41 @@ function escapeHtml(value: unknown): string {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
+function relayedDuplicateEntries(snapshot: DiagnoseSnapshot | null): Array<{ environment: string; repoId: string; hidden: boolean }> {
+  if (!snapshot) return []
+  const out: Array<{ environment: string; repoId: string; hidden: boolean }> = []
+  for (const group of snapshot.duplicates.remoteReposByPath) {
+    for (const entry of group.entries) {
+      const hostId = typeof entry.hostId === 'string' ? entry.hostId : ''
+      const repoId = typeof entry.id === 'string' ? entry.id : ''
+      if (!hostId.startsWith('relayed-wsl:') || !repoId) continue
+      out.push({ environment: hostId, repoId, hidden: entry.hidden === true })
+    }
+  }
+  return out
+}
+
+function remoteRepoHtml(groups: DuplicateGroup[]): string {
+  if (groups.length === 0) return '<p class="meta">none</p>'
+  return `<ul>${groups
+    .map((group) => {
+      const entries = group.entries
+        .map((entry) => {
+          const hostId = typeof entry.hostId === 'string' ? entry.hostId : ''
+          const hostName = typeof entry.hostName === 'string' ? entry.hostName : hostId
+          const repoId = typeof entry.id === 'string' ? entry.id : ''
+          const hidden = entry.hidden === true
+          const action = hostId.startsWith('relayed-wsl:')
+            ? ` <button data-action="${hidden ? 'unhide-repo' : 'hide-repo'}" data-environment="${escapeHtml(hostId)}" data-repo="${escapeHtml(repoId)}">${hidden ? 'Unhide' : 'Hide on this host'}</button>`
+            : ''
+          return `<code>${escapeHtml(hostId || '(no hostId)')}</code> · ${escapeHtml(hostName)} · ${escapeHtml(entry.name ?? '')} · ${escapeHtml(entry.path ?? '')}${hidden ? ' · hidden' : ''}${action}`
+        })
+        .join('<br>')
+      return `<li><strong>${escapeHtml(group.key)}</strong> (${group.hostCount} hosts)<br>${entries}</li>`
+    })
+    .join('')}</ul>`
+}
+
 function groupHtml(groups: DuplicateGroup[]): string {
   if (groups.length === 0) return '<p class="meta">none</p>'
   return `<ul>${groups
@@ -36,6 +71,8 @@ function render(): void {
         .map((part) => `<div class="error">${escapeHtml(part.error ?? 'unknown error')}</div>`)
         .join('')
     : ''
+  const relayed = relayedDuplicateEntries(s)
+  const hideAll = relayed.filter((entry) => !entry.hidden).length
   const sections = s
     ? `<section><h2>Hosts (${s.hosts.entries.length})</h2><ul>${s.hosts.entries
         .map((host) => `<li>${escapeHtml(host.kind ?? '')} · <code>${escapeHtml(host.id)}</code> · ${escapeHtml(host.name)}${host.selector ? ` · ${escapeHtml(host.selector)}` : ''}${host.server ? ` · server ${escapeHtml(host.server)}` : ''}</li>`)
@@ -56,7 +93,7 @@ function render(): void {
           return `<li><code>${escapeHtml(host.kind)}</code> · ${escapeHtml(host.name)} · try <code>${escapeHtml(host.selector)}</code> · repos ${host.repos.ok ? host.repos.entries.length : 'error'} · worktrees ${host.worktrees.ok ? host.worktrees.entries.length : 'error'}${errs.length ? ` · <span class="error">${escapeHtml(errs.join('; '))}</span>` : ''}</li>`
         })
         .join('')}</ul></section>
-      <section><h2>Duplicate remote repos by path (${s.duplicates.remoteReposByPath.length})</h2>${groupHtml(s.duplicates.remoteReposByPath)}</section>
+      <section><h2>Duplicate remote repos by path (${s.duplicates.remoteReposByPath.length})</h2>${hideAll > 0 ? `<p><button data-action="hide-all-relayed">Hide all relayed copies (${hideAll})</button></p>` : ''}${remoteRepoHtml(s.duplicates.remoteReposByPath)}</section>
       <section><h2>Duplicate remote worktrees by path (${s.duplicates.remoteWorktreesByPath.length})</h2>${groupHtml(s.duplicates.remoteWorktreesByPath)}</section>
       <section><h2>Projects (${s.projects.entries.length})</h2><ul>${s.projects.entries
         .map((p) => `<li><code>${escapeHtml(p.hostId ?? '(none)')}</code> · ${escapeHtml(p.id)} · ${escapeHtml(p.name)}${p.hidden ? ' · hidden' : ''} · ${escapeHtml(p.path)}</li>`)
@@ -86,6 +123,41 @@ root.addEventListener('click', (event) => {
   if (!target) return
   if (target.dataset.action === 'refresh') {
     void refresh()
+    return
+  }
+  if (target.dataset.action === 'hide-repo' || target.dataset.action === 'unhide-repo') {
+    const environment = target.dataset.environment ?? ''
+    const repoId = target.dataset.repo ?? ''
+    const hidden = target.dataset.action === 'hide-repo'
+    notice = null
+    error = null
+    orca.plugin
+      .request('diagnose.setRepoHidden', { environment, repoId, hidden })
+      .then(
+        () => refresh(),
+        (failure) => {
+          error = `Repo hide failed: ${failure instanceof Error ? failure.message : String(failure)}`
+          render()
+        }
+      )
+    return
+  }
+  if (target.dataset.action === 'hide-all-relayed') {
+    const entries = relayedDuplicateEntries(snapshot).filter((entry) => !entry.hidden)
+    notice = null
+    error = null
+    void (async () => {
+      try {
+        for (const entry of entries) {
+          await orca.plugin.request('diagnose.setRepoHidden', entry)
+        }
+        notice = `Hidden ${entries.length} relayed repo copies.`
+        await refresh()
+      } catch (failure) {
+        error = `Bulk hide failed: ${failure instanceof Error ? failure.message : String(failure)}`
+        render()
+      }
+    })()
     return
   }
   if (target.dataset.action === 'copy') {
