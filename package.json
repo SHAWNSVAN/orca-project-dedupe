@@ -1,0 +1,7 @@
+{
+  "name": "orca-project-dedupe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Read-only diagnostics for duplicate projects and workspaces across Orca hosts."
+}
