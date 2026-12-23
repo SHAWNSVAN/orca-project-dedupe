@@ -90,13 +90,15 @@ root.addEventListener('click', (event) => {
   }
   if (target.dataset.action === 'copy') {
     const text = JSON.stringify(snapshot, null, 2)
-    navigator.clipboard.writeText(text).then(
+    copyText(text).then(
       () => {
+        error = null
         notice = 'JSON copied.'
         render()
       },
       (failure) => {
-        error = `Copy failed: ${failure instanceof Error ? failure.message : String(failure)}`
+        notice = null
+        error = `Copy failed: ${failure instanceof Error ? failure.message : String(failure)}. Select the Raw JSON below and press ${navigator.platform.includes('Mac') ? 'Cmd' : 'Ctrl'}+C.`
         render()
       }
     )
@@ -111,3 +113,29 @@ orca.plugin.on('diagnose.updated', (next) => {
 
 render()
 void refresh()
+
+function legacyCopy(text: string): void {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.left = '-9999px'
+  document.body.appendChild(area)
+  area.focus()
+  area.select()
+  const ok = document.execCommand('copy')
+  area.remove()
+  if (!ok) throw new Error('clipboard unavailable')
+}
+
+function copyText(text: string): Promise<void> {
+  if (navigator.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text).catch(() => legacyCopy(text))
+  }
+  try {
+    legacyCopy(text)
+    return Promise.resolve()
+  } catch (failure) {
+    return Promise.reject(failure)
+  }
+}
