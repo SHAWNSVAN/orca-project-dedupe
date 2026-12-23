@@ -104,10 +104,11 @@ export function parseProjects(raw: unknown): { entries: ProjectEntry[]; truncate
     const id = str(o.id)
     if (!id) continue
     const hidden = bool(o.hidden)
+    const kind = str(o.kind)
     entries.push({
       id,
       name: str(o.name, id),
-      kind: str(o.kind) || undefined,
+      ...(kind ? { kind } : {}),
       hostId: typeof o.hostId === 'string' ? o.hostId : null,
       path: str(o.path),
       ...(hidden !== undefined ? { hidden } : {})
@@ -123,9 +124,10 @@ export function parseWorkspaces(raw: unknown): { entries: WorkspaceEntry[]; trun
     if (!o) continue
     const id = str(o.id)
     if (!id) continue
+    const kind = str(o.kind)
     entries.push({
       id,
-      kind: str(o.kind) || undefined,
+      ...(kind ? { kind } : {}),
       name: str(o.name, id),
       project: typeof o.project === 'string' ? o.project : null,
       projectId: typeof o.projectId === 'string' ? o.projectId : null,
@@ -144,14 +146,19 @@ export function parseHosts(raw: unknown): { entries: HostEntry[] } {
     if (!o) continue
     const id = str(o.id)
     if (!id) continue
+    const kind = str(o.kind)
+    const platform = str(o.platform)
+    const selector = str(o.selector)
+    const server = str(o.server)
+    const state = str(o.state)
     entries.push({
-      kind: str(o.kind) || undefined,
+      ...(kind ? { kind } : {}),
       id,
       name: str(o.name, id),
-      platform: str(o.platform) || undefined,
-      selector: str(o.selector) || undefined,
-      server: str(o.server) || undefined,
-      state: str(o.state) || undefined
+      ...(platform ? { platform } : {}),
+      ...(selector ? { selector } : {}),
+      ...(server ? { server } : {}),
+      ...(state ? { state } : {})
     })
   }
   return { entries }
@@ -164,10 +171,11 @@ export function parseEnvironments(raw: unknown): { entries: EnvironmentEntry[] }
     if (!o) continue
     const id = str(o.id)
     if (!id) continue
+    const source = str(o.source)
     entries.push({
       id,
       name: str(o.name, id),
-      source: str(o.source) || undefined,
+      ...(source ? { source } : {}),
       ...(o.orcadDeployment !== undefined ? { orcadDeployment: o.orcadDeployment } : {})
     })
   }
@@ -209,22 +217,22 @@ export function analyzeDiagnostics(input: {
   hosts: SourceResult<HostEntry>
   environments: SourceResult<EnvironmentEntry>
 }): DiagnoseSnapshot {
-  const projectMap = (p: ProjectEntry) => ({
+  const projectMap = (p: ProjectEntry): Record<string, unknown> => ({
     id: p.id,
     name: p.name,
-    kind: p.kind,
+    ...(p.kind !== undefined ? { kind: p.kind } : {}),
     hostId: p.hostId,
     path: p.path,
     ...(p.hidden !== undefined ? { hidden: p.hidden } : {})
   })
-  const workspaceMap = (w: WorkspaceEntry) => ({
+  const workspaceMap = (w: WorkspaceEntry): Record<string, unknown> => ({
     id: w.id,
     name: w.name,
-    kind: w.kind,
-    projectId: w.projectId,
+    ...(w.kind !== undefined ? { kind: w.kind } : {}),
+    projectId: w.projectId ?? null,
     hostId: w.hostId,
     path: w.path,
-    branch: w.branch
+    branch: w.branch ?? null
   })
   const projectsById = groupDuplicates(input.projects.entries, (p) => (p.id ? `id:${p.id}` : null), projectMap)
   const projectsByPath = groupDuplicates(

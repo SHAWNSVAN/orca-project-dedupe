@@ -67,7 +67,7 @@ async function takeSnapshot(orca: OrcaWorkerApi): Promise<DiagnoseSnapshot> {
     source(() => runCli(['host', 'list', '--include-wsl', '--json']), parseHosts),
     source(() => runCli(['environment', 'list', '--json']), parseEnvironments)
   ])
-  return analyzeDiagnostics({
+  const snapshot = analyzeDiagnostics({
     at: Date.now(),
     platform: process.platform,
     projects,
@@ -75,6 +75,8 @@ async function takeSnapshot(orca: OrcaWorkerApi): Promise<DiagnoseSnapshot> {
     hosts,
     environments
   })
+  // Orca validates panel answers as strict JSON; drop any optional undefined fields.
+  return JSON.parse(JSON.stringify(snapshot)) as DiagnoseSnapshot
 }
 
 export default function activate(orca: OrcaWorkerApi): void {

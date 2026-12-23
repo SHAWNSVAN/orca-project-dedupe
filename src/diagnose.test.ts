@@ -74,3 +74,24 @@ test('no duplicate groups when every project and workspace is on one host', () =
   assert.equal(snapshot.duplicates.workspacesByPath.length, 0)
   assert.equal(snapshot.duplicates.workspacesByProject.length, 0)
 })
+
+test('snapshot contains only JSON values (no undefined fields)', () => {
+  const snapshot = analyzeDiagnostics({
+    at: 1,
+    platform: 'darwin',
+    projects: { ok: true, ...projects },
+    workspaces: { ok: true, ...workspaces },
+    hosts: { ok: true, entries: hosts.entries },
+    environments: { ok: true, entries: environments.entries }
+  })
+  function check(value: unknown, path: string): void {
+    if (value === undefined) throw new Error(`undefined at ${path}`)
+    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error(`non-finite at ${path}`)
+    if (Array.isArray(value)) value.forEach((item, index) => check(item, `${path}[${index}]`))
+    else if (value && typeof value === 'object') {
+      for (const [key, item] of Object.entries(value)) check(item, `${path}.${key}`)
+    }
+  }
+  check(snapshot, 'snapshot')
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot)
+})
