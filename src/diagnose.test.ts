@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { analyzeDiagnostics, parseProjects, parseWorkspaces, parseHosts, parseEnvironments } from './diagnose'
+import { analyzeDiagnostics, parseProjects, parseWorkspaces, parseHosts, parseEnvironments, parseRemoteRepos, parseRemoteWorktrees } from './diagnose'
 
 const projects = parseProjects({
   projects: [
@@ -94,4 +94,46 @@ test('snapshot contains only JSON values (no undefined fields)', () => {
   }
   check(snapshot, 'snapshot')
   assert.deepEqual(JSON.parse(JSON.stringify(snapshot)), snapshot)
+})
+
+test('remote probes find duplicate WSL repo/worktree paths across direct and relayed hosts', () => {
+  const directRepos = parseRemoteRepos({ repos: [{ id: 'r1', path: '/home/u/repo', displayName: 'repo' }] })
+  const directWt = parseRemoteWorktrees({
+    worktrees: [{ id: 'w1', path: '/home/u/repo-wt', displayName: 'fix', repoId: 'r1', branch: 'fix' }]
+  })
+  const snapshot = analyzeDiagnostics({
+    at: 1,
+    platform: 'darwin',
+    projects: { ok: true, entries: [] },
+    workspaces: { ok: true, entries: [] },
+    hosts: { ok: true, entries: [] },
+    environments: { ok: true, entries: [] },
+    remote: [
+      {
+        id: 'direct-wsl',
+        name: 'WSL',
+        kind: 'environment',
+        selector: 'direct-wsl',
+        repos: { ok: true, ...directRepos },
+        worktrees: { ok: true, ...directWt }
+      },
+      {
+        id: 'relayed-wsl:win:ubuntu',
+        name: 'Ubuntu on win',
+        kind: 'wsl',
+        selector: 'relayed-wsl:win:ubuntu',
+        repos: { ok: true, ...directRepos },
+        worktrees: { ok: true, ...directWt }
+      }
+    ]
+  })
+  assert.equal(snapshot.summary.remoteHostCount, 2)
+  assert.equal(snapshot.summary.remoteRepoCount, 2)
+  assert.equal(snapshot.summary.remoteWorktreeCount, 2)
+  assert.equal(snapshot.duplicates.remoteReposByPath.length, 1)
+  assert.equal(snapshot.duplicates.remoteReposByPath[0].hostCount, 2)
+  assert.equal(snapshot.duplicates.remoteWorktreesByPath.length, 1)
+  assert.equal(snapshot.duplicates.remoteWorktreesByPath[0].hostCount, 2)
+  assert.equal(snapshot.summary.crossHostRemoteRepoGroups, 1)
+  assert.equal(snapshot.summary.crossHostRemoteWorktreeGroups, 1)
 })

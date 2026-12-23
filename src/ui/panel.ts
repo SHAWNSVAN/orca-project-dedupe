@@ -28,7 +28,7 @@ function groupHtml(groups: DuplicateGroup[]): string {
 function render(): void {
   const s = snapshot
   const summary = s
-    ? `<p class="meta">platform ${escapeHtml(s.platform)} · projects ${s.summary.projectCount} · workspaces ${s.summary.workspaceCount} · hosts ${s.summary.hostCount} · envs ${s.summary.environmentCount} · cross-host dup projects ${s.summary.crossHostProjectGroups} · cross-host dup workspaces ${s.summary.crossHostWorkspaceGroups}</p>`
+    ? `<p class="meta">platform ${escapeHtml(s.platform)} · projects ${s.summary.projectCount} · workspaces ${s.summary.workspaceCount} · hosts ${s.summary.hostCount} · envs ${s.summary.environmentCount} · remote hosts ${s.summary.remoteHostCount} · remote repos ${s.summary.remoteRepoCount} · remote worktrees ${s.summary.remoteWorktreeCount} · remote dup repos ${s.summary.crossHostRemoteRepoGroups} · remote dup worktrees ${s.summary.crossHostRemoteWorktreeGroups}</p>`
     : '<p class="meta">loading…</p>'
   const errors = s
     ? [s.projects, s.workspaces, s.hosts, s.environments]
@@ -50,6 +50,14 @@ function render(): void {
       <section><h2>Duplicate projects by path (${s.duplicates.projectsByPath.length})</h2>${groupHtml(s.duplicates.projectsByPath)}</section>
       <section><h2>Duplicate workspaces by path (${s.duplicates.workspacesByPath.length})</h2>${groupHtml(s.duplicates.workspacesByPath)}</section>
       <section><h2>Duplicate workspaces by project (${s.duplicates.workspacesByProject.length})</h2>${groupHtml(s.duplicates.workspacesByProject)}</section>
+      <section><h2>Remote hosts (${s.remote.length})</h2><ul>${s.remote
+        .map((host) => {
+          const errs = [host.repos, host.worktrees].filter((part) => !part.ok).map((part) => part.error ?? 'error')
+          return `<li><code>${escapeHtml(host.kind)}</code> · ${escapeHtml(host.name)} · try <code>${escapeHtml(host.selector)}</code> · repos ${host.repos.ok ? host.repos.entries.length : 'error'} · worktrees ${host.worktrees.ok ? host.worktrees.entries.length : 'error'}${errs.length ? ` · <span class="error">${escapeHtml(errs.join('; '))}</span>` : ''}</li>`
+        })
+        .join('')}</ul></section>
+      <section><h2>Duplicate remote repos by path (${s.duplicates.remoteReposByPath.length})</h2>${groupHtml(s.duplicates.remoteReposByPath)}</section>
+      <section><h2>Duplicate remote worktrees by path (${s.duplicates.remoteWorktreesByPath.length})</h2>${groupHtml(s.duplicates.remoteWorktreesByPath)}</section>
       <section><h2>Projects (${s.projects.entries.length})</h2><ul>${s.projects.entries
         .map((p) => `<li><code>${escapeHtml(p.hostId ?? '(none)')}</code> · ${escapeHtml(p.id)} · ${escapeHtml(p.name)}${p.hidden ? ' · hidden' : ''} · ${escapeHtml(p.path)}</li>`)
         .join('')}</ul></section>

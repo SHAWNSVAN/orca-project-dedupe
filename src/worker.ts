@@ -7,8 +7,12 @@ import {
   parseEnvironments,
   parseHosts,
   parseProjects,
+  parseRemoteRepos,
+  parseRemoteWorktrees,
   parseWorkspaces,
   type DiagnoseSnapshot,
+  type HostEntry,
+  type RemoteHostDiagnostics,
   type SourceResult
 } from './diagnose'
 
@@ -60,6 +64,32 @@ async function source<T>(
   }
 }
 
+async function probeHost(host: HostEntry): Promise<RemoteHostDiagnostics> {
+  const kind = host.kind ?? 'environment'
+  const selectors = [...new Set([host.id, host.name].filter((value) => value.length > 0))]
+  let lastError = 'probe failed'
+  for (const selector of selectors) {
+    const repos = await source(() => runCli(['repo', 'list', '--json', '--environment', selector]), parseRemoteRepos)
+    const worktrees = await source(
+      () => runCli(['worktree', 'list', '--limit', '10000', '--json', '--environment', selector]),
+      parseRemoteWorktrees
+    )
+    if (repos.ok || worktrees.ok) {
+      return { id: host.id, name: host.name, kind, selector, repos, worktrees }
+    }
+    lastError = repos.error ?? worktrees.error ?? lastError
+  }
+  const error = `probe failed for ${host.name}: ${lastError}`
+  return {
+    id: host.id,
+    name: host.name,
+    kind,
+    selector: host.id,
+    repos: { ok: false, entries: [], error },
+    worktrees: { ok: false, entries: [], error }
+  }
+}
+
 async function takeSnapshot(orca: OrcaWorkerApi): Promise<DiagnoseSnapshot> {
   const [projects, workspaces, hosts, environments] = await Promise.all([
     source(() => orca.host.call('project.list', {}), parseProjects),
@@ -67,13 +97,21 @@ async function takeSnapshot(orca: OrcaWorkerApi): Promise<DiagnoseSnapshot> {
     source(() => runCli(['host', 'list', '--include-wsl', '--json']), parseHosts),
     source(() => runCli(['environment', 'list', '--json']), parseEnvironments)
   ])
+  const remote = hosts.ok
+    ? await Promise.all(
+        hosts.entries
+          .filter((host) => host.kind === 'environment' || host.kind === 'wsl')
+          .map((host) => probeHost(host))
+      )
+    : []
   const snapshot = analyzeDiagnostics({
     at: Date.now(),
     platform: process.platform,
     projects,
     workspaces,
     hosts,
-    environments
+    environments,
+    remote
   })
   // Orca validates panel answers as strict JSON; drop any optional undefined fields.
   return JSON.parse(JSON.stringify(snapshot)) as DiagnoseSnapshot
