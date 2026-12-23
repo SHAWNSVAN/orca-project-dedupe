@@ -1,0 +1,76 @@
+import { assert, test } from 'orca/testing'
+import { analyzeDiagnostics, parseProjects, parseWorkspaces, parseHosts, parseEnvironments } from './diagnose'
+
+const projects = parseProjects({
+  projects: [
+    { id: 'github:a/b', name: 'repo', kind: 'git', hostId: 'runtime:wsl-direct', path: '/home/u/repo' },
+    { id: 'github:a/b', name: 'repo', kind: 'git', hostId: 'runtime:relayed-wsl', path: '/home/u/repo' },
+    { id: 'github:c/d', name: 'other', kind: 'git', hostId: 'runtime:pc', path: 'C:/work/other' }
+  ],
+  truncated: false
+})
+
+const workspaces = parseWorkspaces({
+  workspaces: [
+    { id: 'a::w1', kind: 'worktree', name: 'fix', projectId: 'github:a/b', path: '/home/u/repo-worktrees/fix', branch: 'fix', hostId: 'runtime:wsl-direct' },
+    { id: 'b::w1', kind: 'worktree', name: 'fix', projectId: 'github:a/b', path: '/home/u/repo-worktrees/fix', branch: 'fix', hostId: 'runtime:relayed-wsl' },
+    { id: 'c::w2', kind: 'worktree', name: 'main', projectId: 'github:a/b', path: 'C:/work/repo', branch: 'main', hostId: 'runtime:pc' }
+  ],
+  truncated: false
+})
+
+const hosts = parseHosts({ hosts: [{ kind: 'environment', id: 'wsl-direct', name: 'WSL' }, { kind: 'wsl', id: 'relayed', name: 'Ubuntu on PC' }] })
+const environments = parseEnvironments({ environments: [{ id: 'wsl:ubuntu', name: 'Ubuntu (WSL)', orcadDeployment: { kind: 'wsl' } }] })
+
+test('parsers keep hostId and protocol fields', () => {
+  assert.equal(projects.entries.length, 3)
+  assert.equal(projects.entries[0].hostId, 'runtime:wsl-direct')
+  assert.equal(workspaces.entries[0].projectId, 'github:a/b')
+  assert.equal(hosts.entries[1].name, 'Ubuntu on PC')
+  assert.equal((environments.entries[0].orcadDeployment as { kind: string }).kind, 'wsl')
+})
+
+test('analyzeDiagnostics finds cross-host duplicate projects and workspaces', () => {
+  const snapshot = analyzeDiagnostics({
+    at: 1,
+    platform: 'darwin',
+    projects: { ok: true, ...projects },
+    workspaces: { ok: true, ...workspaces },
+    hosts: { ok: true, entries: hosts.entries },
+    environments: { ok: true, entries: environments.entries }
+  })
+  assert.equal(snapshot.duplicates.projectsById.length, 1)
+  assert.equal(snapshot.duplicates.projectsById[0].hostCount, 2)
+  assert.equal(snapshot.duplicates.projectsByPath.length, 1)
+  assert.equal(snapshot.duplicates.workspacesByPath.length, 1)
+  assert.equal(snapshot.duplicates.workspacesByPath[0].hostCount, 2)
+  assert.equal(snapshot.summary.crossHostProjectGroups, 2)
+  assert.equal(snapshot.summary.crossHostWorkspaceGroups, 2)
+})
+
+test('no duplicate groups when every project and workspace is on one host', () => {
+  const single = parseProjects({
+    projects: [
+      { id: 'github:a/b', name: 'repo', hostId: 'runtime:wsl-direct', path: '/home/u/repo' },
+      { id: 'github:c/d', name: 'other', hostId: 'runtime:pc', path: 'C:/work/other' }
+    ]
+  })
+  const singleWs = parseWorkspaces({
+    workspaces: [
+      { id: 'a', name: 'fix', projectId: 'github:a/b', path: '/home/u/repo-wt', hostId: 'runtime:wsl-direct' },
+      { id: 'b', name: 'fix', projectId: 'github:c/d', path: 'C:/work/other-wt', hostId: 'runtime:pc' }
+    ]
+  })
+  const snapshot = analyzeDiagnostics({
+    at: 1,
+    platform: 'win32',
+    projects: { ok: true, ...single },
+    workspaces: { ok: true, ...singleWs },
+    hosts: { ok: true, entries: [] },
+    environments: { ok: true, entries: [] }
+  })
+  assert.equal(snapshot.duplicates.projectsById.length, 0)
+  assert.equal(snapshot.duplicates.projectsByPath.length, 0)
+  assert.equal(snapshot.duplicates.workspacesByPath.length, 0)
+  assert.equal(snapshot.duplicates.workspacesByProject.length, 0)
+})

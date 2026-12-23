@@ -1,0 +1,105 @@
+import type { DiagnoseSnapshot, DuplicateGroup } from '../diagnose'
+
+const root = document.getElementById('app') as HTMLElement
+let snapshot: DiagnoseSnapshot | null = null
+let error: string | null = null
+let notice: string | null = null
+
+function escapeHtml(value: unknown): string {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+}
+
+function groupHtml(groups: DuplicateGroup[]): string {
+  if (groups.length === 0) return '<p class="meta">none</p>'
+  return `<ul>${groups
+    .slice(0, 60)
+    .map((group) => {
+      const entries = group.entries
+        .map((entry) => {
+          const host = entry.hostId ?? '(no hostId)'
+          return `<code>${escapeHtml(host)}</code> · ${escapeHtml(entry.name ?? '')} · ${escapeHtml(entry.path ?? '')}${entry.branch ? ` · ${escapeHtml(entry.branch)}` : ''}${entry.hidden ? ' · hidden' : ''}`
+        })
+        .join('<br>')
+      return `<li><strong>${escapeHtml(group.key)}</strong> (${group.hostCount} hosts)<br>${entries}</li>`
+    })
+    .join('')}</ul>`
+}
+
+function render(): void {
+  const s = snapshot
+  const summary = s
+    ? `<p class="meta">platform ${escapeHtml(s.platform)} · projects ${s.summary.projectCount} · workspaces ${s.summary.workspaceCount} · hosts ${s.summary.hostCount} · envs ${s.summary.environmentCount} · cross-host dup projects ${s.summary.crossHostProjectGroups} · cross-host dup workspaces ${s.summary.crossHostWorkspaceGroups}</p>`
+    : '<p class="meta">loading…</p>'
+  const errors = s
+    ? [s.projects, s.workspaces, s.hosts, s.environments]
+        .filter((part) => !part.ok)
+        .map((part) => `<div class="error">${escapeHtml(part.error ?? 'unknown error')}</div>`)
+        .join('')
+    : ''
+  const sections = s
+    ? `<section><h2>Hosts (${s.hosts.entries.length})</h2><ul>${s.hosts.entries
+        .map((host) => `<li>${escapeHtml(host.kind ?? '')} · <code>${escapeHtml(host.id)}</code> · ${escapeHtml(host.name)}${host.selector ? ` · ${escapeHtml(host.selector)}` : ''}${host.server ? ` · server ${escapeHtml(host.server)}` : ''}</li>`)
+        .join('')}</ul></section>
+      <section><h2>Environments (${s.environments.entries.length})</h2><ul>${s.environments.entries
+        .map((env) => {
+          const dep = env.orcadDeployment as Record<string, unknown> | undefined
+          return `<li><code>${escapeHtml(env.id)}</code> · ${escapeHtml(env.name)}${dep && dep.kind ? ` · orcadDeployment.kind=${escapeHtml(dep.kind)}` : ''}${env.source ? ` · source=${escapeHtml(env.source)}` : ''}</li>`
+        })
+        .join('')}</ul></section>
+      <section><h2>Duplicate projects by id (${s.duplicates.projectsById.length})</h2>${groupHtml(s.duplicates.projectsById)}</section>
+      <section><h2>Duplicate projects by path (${s.duplicates.projectsByPath.length})</h2>${groupHtml(s.duplicates.projectsByPath)}</section>
+      <section><h2>Duplicate workspaces by path (${s.duplicates.workspacesByPath.length})</h2>${groupHtml(s.duplicates.workspacesByPath)}</section>
+      <section><h2>Duplicate workspaces by project (${s.duplicates.workspacesByProject.length})</h2>${groupHtml(s.duplicates.workspacesByProject)}</section>
+      <section><h2>Projects (${s.projects.entries.length})</h2><ul>${s.projects.entries
+        .map((p) => `<li><code>${escapeHtml(p.hostId ?? '(none)')}</code> · ${escapeHtml(p.id)} · ${escapeHtml(p.name)}${p.hidden ? ' · hidden' : ''} · ${escapeHtml(p.path)}</li>`)
+        .join('')}</ul></section>
+      <section><h2>Workspaces (${s.workspaces.entries.length})</h2><ul>${s.workspaces.entries
+        .map((w) => `<li><code>${escapeHtml(w.hostId ?? '(none)')}</code> · ${escapeHtml(w.name)} · ${escapeHtml(w.path)}${w.branch ? ` · ${escapeHtml(w.branch)}` : ''}${w.projectId ? ` · ${escapeHtml(w.projectId)}` : ''}</li>`)
+        .join('')}</ul></section>
+      <section><h2>Raw JSON</h2><pre id="raw">${escapeHtml(JSON.stringify(s, null, 2))}</pre></section>`
+    : '<pre id="raw"></pre>'
+  root.innerHTML = `<div class="head"><h1>Project Dedupe Diagnostics</h1><button data-action="refresh">Refresh</button><button data-action="copy">Copy JSON</button></div>${summary}${notice ? `<p class="meta">${escapeHtml(notice)}</p>` : ''}${error ? `<div class="error">${escapeHtml(error)}</div>` : ''}${errors}${sections}`
+}
+
+async function refresh(): Promise<void> {
+  error = null
+  notice = null
+  render()
+  try {
+    snapshot = (await orca.plugin.request('diagnose.snapshot')) as unknown as DiagnoseSnapshot
+  } catch (failure) {
+    error = failure instanceof Error ? failure.message : String(failure)
+  }
+  render()
+}
+
+root.addEventListener('click', (event) => {
+  const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-action]') : null
+  if (!target) return
+  if (target.dataset.action === 'refresh') {
+    void refresh()
+    return
+  }
+  if (target.dataset.action === 'copy') {
+    const text = JSON.stringify(snapshot, null, 2)
+    navigator.clipboard.writeText(text).then(
+      () => {
+        notice = 'JSON copied.'
+        render()
+      },
+      (failure) => {
+        error = `Copy failed: ${failure instanceof Error ? failure.message : String(failure)}`
+        render()
+      }
+    )
+  }
+})
+
+orca.plugin.on('diagnose.updated', (next) => {
+  snapshot = next as unknown as DiagnoseSnapshot
+  error = null
+  render()
+})
+
+render()
+void refresh()

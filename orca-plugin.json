@@ -1,0 +1,57 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "project-dedupe",
+  "name": "Project Dedupe Diagnostics",
+  "version": "0.1.0",
+  "description": "Read-only diagnostics for duplicate projects and workspaces across Orca hosts, with a copyable JSON export.",
+  "author": {
+    "name": "SHAWNSVAN"
+  },
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.274"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "project-dedupe",
+        "title": "Project Dedupe Diagnostics",
+        "icon": {
+          "path": "M4 5 H20 M4 12 H20 M4 19 H14",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "src/ui/panel.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "project-dedupe.refresh",
+        "title": "Project Dedupe: Refresh diagnostics"
+      },
+      {
+        "id": "project-dedupe.toggleSidebar",
+        "title": "Project Dedupe: Toggle sidebar",
+        "action": "sidebar.right.toggle"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "project-dedupe",
+        "text": "Dedupe",
+        "icon": "activity",
+        "tooltip": "Project Dedupe Diagnostics",
+        "command": "project-dedupe.toggleSidebar"
+      }
+    ]
+  }
+}
